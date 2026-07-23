@@ -7,6 +7,7 @@
 
 #include "esphome/components/network/util.h"
 #include "esphome/components/socket/socket.h"
+#include <array>
 
 static const char *TAG = "stream_server";
 
@@ -43,11 +44,30 @@ void StreamServerComponent::loop() {
 
 void StreamServerComponent::dump_config() {
     ESP_LOGCONFIG(TAG, "Stream Server:");
-#if ESPHOME_VERSION_CODE >= VERSION_CODE(2025, 11, 0)
-    ESP_LOGCONFIG(TAG, "  Address: %s:%u", esphome::network::get_use_address_to(), this->port_);
+
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 7, 0)
+    std::array<char, esphome::network::USE_ADDRESS_BUFFER_SIZE> addr{};
+    esphome::network::get_use_address_to(
+        std::span<char, esphome::network::USE_ADDRESS_BUFFER_SIZE>(addr));
+
+    ESP_LOGCONFIG(TAG, "  Address: %s:%u",
+                  addr.data(),
+                  this->port_);
+
+#elif ESPHOME_VERSION_CODE >= VERSION_CODE(2025, 11, 0)
+
+    ESP_LOGCONFIG(TAG, "  Address: %s:%u",
+                  esphome::network::get_use_address(),
+                  this->port_);
+
 #else
-    ESP_LOGCONFIG(TAG, "  Address: %s:%u", esphome::network::get_use_address().c_str(), this->port_);
+
+    ESP_LOGCONFIG(TAG, "  Address: %s:%u",
+                  esphome::network::get_use_address().c_str(),
+                  this->port_);
+
 #endif
+
 #ifdef USE_BINARY_SENSOR
     LOG_BINARY_SENSOR("  ", "Connected:", this->connected_sensor_);
 #endif
