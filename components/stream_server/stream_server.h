@@ -1,80 +1,53 @@
-#pragma once
+import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome.components import uart
+from esphome.const import CONF_ID, CONF_PORT, CONF_BUFFER_SIZE
+from esphome import const
+from esphome.core import Version
 
-#include "esphome/core/component.h"
-#include "esphome/components/socket/socket.h"
-#include "esphome/components/uart/uart.h"
+# ESPHome doesn't know the Stream abstraction yet, so hardcode to use a UART for now.
 
-#ifdef USE_BINARY_SENSOR
-#include "esphome/components/binary_sensor/binary_sensor.h"
-#endif
-#ifdef USE_SENSOR
-#include "esphome/components/sensor/sensor.h"
-#endif
+AUTO_LOAD = ["socket"]
 
-#include <memory>
-#include <string>
-#include <vector>
+DEPENDENCIES = ["uart", "network"]
 
-class StreamServerComponent : public esphome::Component {
-public:
-    StreamServerComponent() = default;
-    explicit StreamServerComponent(esphome::uart::UARTComponent *stream) : stream_{stream} {}
-    void set_uart_parent(esphome::uart::UARTComponent *parent) { this->stream_ = parent; }
-    void set_buffer_size(size_t size) { this->buf_size_ = size; }
+MULTI_CONF = True
 
-#ifdef USE_BINARY_SENSOR
-    void set_connected_sensor(esphome::binary_sensor::BinarySensor *connected) { this->connected_sensor_ = connected; }
-#endif
-#ifdef USE_SENSOR
-    void set_connection_count_sensor(esphome::sensor::Sensor *connection_count) { this->connection_count_sensor_ = connection_count; }
-#endif
+ns = cg.global_ns
+StreamServerComponent = ns.class_("StreamServerComponent", cg.Component)
 
-    void setup() override;
-    void loop() override;
-    void dump_config() override;
-    void on_shutdown() override;
 
-    float get_setup_priority() const override { return esphome::setup_priority::AFTER_WIFI; }
+def validate_buffer_size(buffer_size):
+    if buffer_size & (buffer_size - 1) != 0:
+        raise cv.Invalid("Buffer size must be a power of two.")
+    return buffer_size
 
-    void set_port(uint16_t port) { this->port_ = port; }
 
-protected:
-    void publish_sensor();
+CONFIG_SCHEMA = cv.All(
+    cv.require_esphome_version(2022, 3, 0),
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.declare_id(StreamServerComponent),
+            cv.Optional(CONF_PORT, default=6638): cv.port,
+            cv.Optional(CONF_BUFFER_SIZE, default=128): cv.All(
+                cv.positive_int, validate_buffer_size
+            ),
+        }
+    )
+    .extend(cv.COMPONENT_SCHEMA)
+    .extend(uart.UART_DEVICE_SCHEMA),
+)
 
-    void accept();
-    void cleanup();
-    void read();
-    void flush();
-    void write();
 
-    size_t buf_index(size_t pos) { return pos & (this->buf_size_ - 1); }
-    /// Return the number of consecutive elements that are ahead of @p pos in memory.
-    size_t buf_ahead(size_t pos) { return (pos | (this->buf_size_ - 1)) - pos + 1; }
+async def to_code(config):
+    var = cg.new_Pvariable(config[CONF_ID])
+    cg.add(var.set_port(config[CONF_PORT]))
+    cg.add(var.set_buffer_size(config[CONF_BUFFER_SIZE]))
 
-    struct Client {
-        Client(std::unique_ptr<esphome::socket::Socket> socket, std::string identifier, size_t position);
+    await cg.register_component(var, config)
+    await uart.register_uart_device(var, config)
 
-        std::unique_ptr<esphome::socket::Socket> socket{nullptr};
-        std::string identifier{};
-        bool disconnected{false};
-        size_t position{0};
-    };
-
-    esphome::uart::UARTComponent *stream_{nullptr};
-    uint16_t port_;
-    size_t buf_size_;
-
-#ifdef USE_BINARY_SENSOR
-    esphome::binary_sensor::BinarySensor *connected_sensor_;
-#endif
-#ifdef USE_SENSOR
-    esphome::sensor::Sensor *connection_count_sensor_;
-#endif
-
-    std::unique_ptr<uint8_t[]> buf_{};
-    size_t buf_head_{0};
-    size_t buf_tail_{0};
-
-    std::unique_ptr<esphome::socket::Socket> socket_{};
-    std::vector<Client> clients_{};
-};
+    version = Version.parse(const.__version__)
+    if (version.major, version.minor, version.patch) >= (2025, 12, 0):
+        if hasattr(uart, "request_wake_loop_on_rx"):
+            uart.request_wake_loop_on_rx()
